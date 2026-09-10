@@ -189,3 +189,11 @@ chr1   5143  p2   49  49     0.000003  0.999995,0.000005,0.000000  true       8 
 
 ## Usage notes
 If program fails to converge, try increasing --max-iter to 500 or even 1000, this may be helpful in cases where sequencing depth is very low.
+
+## Acknowledgements
+This work was conducted with funding from the [International Pacific Halibut Commission](https://www.iphc.int/) and the [North
+Pacific Research Board](https://nprb.org/) (Project no. 2110). This work used the [Delta system](https://www.ncsa.illinois.edu/resources-and-services/compute-resources/delta/) at the
+[National Center for Supercomputing Applications](https://www.ncsa.illinois.edu/) [award OAC 2005572] through
+allocation [allocation AGR230019] from the [Advanced Cyberinfrastructure Coordination
+Ecosystem: Services & Support (ACCESS)](https://access-ci.org/) program, which is supported by U.S. National
+Science Foundation grants #2138259, #2138286, #2138307, #2137603, and #2138296.
