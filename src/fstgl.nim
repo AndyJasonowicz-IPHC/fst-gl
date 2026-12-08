@@ -567,9 +567,9 @@ when isMainModule:
     # The parser is specified as a tuple
     let spec = (
         # Name is a positional argument, by virtue of being surrounded by < and >
+        popfile: newStringArg(@["<POP_FILE>"], help="Tab delimited file contining sample names and population labels"),
         bcf: newStringArg(@["<BCF>"], help="bcf/vcf.gz/vcf file to read"),
         # --times is an optional argument, by virtue of starting with - and/or --
-        popfile: newStringArg(@["-p", "--pop-file"], help="File contining sample names and population labels"),
         out_prefix: newStringArg(@["-o", "--output"], help="Prefix for output files", defaultVal="out"),
         region: newStringArg(@["-r", "--region"], help="Specify a region to process [chr]:[start-stop].", defaultVal="*"),
         allow_missing: newFlagArg(@["-m", "--allow-missing"], help="Allow samples with missing data? Requires DP field in BCF. [default: false]"),
@@ -582,7 +582,7 @@ when isMainModule:
         max_iter: newIntArg(@["--max-iter"], help="Maximum iterations allowed for EM estimation of allele frequencies.", defaultVal=200),
         verbosity: newCountArg(@["-v", "--verbose"], help="Verbose. Can be specified multiple times for more detailed output."),
         # --version will cause 0.1.0 to be printed
-        version: newMessageArg(@["--version"], "0.0.1", help="Prints version"),
+        version: newMessageArg(@["--version"], "1.0.1", help="Prints version"),
         # --help will cause a help message to be printed
         help: newHelpArg(@["-h", "--help"], help="Show help message"),
     )
@@ -607,8 +607,9 @@ when isMainModule:
         replace = true
 
 
-    echo "Processing BCF {spec.bcf.value} with the following options:".fmt
-    echo "\t--pop-file={spec.popfile.value}".fmt
+    echo "Processing BCF {spec.bcf.value}.".fmt
+    echo "Population labels are being read from {spec.popfile.value}.".fmt
+    echo "------- Selected options: ------- "
     echo "\t--output={spec.out_prefix.value}".fmt
     echo "\t--region={spec.region.value}".fmt
     echo "\t--allow-missing={spec.allow_missing.count} ({allow_missing})".fmt
