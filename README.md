@@ -1,3 +1,5 @@
+,
+
 # fst-gl
 
 A program to parse vcf/bcf files and estimate genotype and allele frequencies and fst using Phred-scaled genotype likelihoods (PL).
@@ -38,7 +40,7 @@ curl https://nim-lang.org/choosenim/init.sh -sSf | sh
 
 The easiest way to build fst-gl is to run ``nimble bundle`` to compile an executable binary ``bin/fst-gl``. This will automatically download dependencies and _statically link_ HTSlib and libdeflate.
 
-Running ``nimble build`` will compile an executable binary ``bin/fst-gl`` that _dynamically links_ HTSlib (you will need to install this on your own). You may need to set ``$LD_LIBRARY_PATH`` if HTSlib is in a non standard location (see [build notes](#build-notes)).
+Running ``nimble make`` will compile an executable binary ``bin/fst-gl`` that _dynamically links_ HTSlib (you will need to install this on your own). You may need to set ``$LD_LIBRARY_PATH`` if HTSlib is in a non standard location (see [build notes](#build-notes)).
 
 You can run ``nimble wipe`` to clean the build environment.
 
@@ -130,7 +132,7 @@ p0_68   p0
 ``fst-gl`` outputs two separate output files. One contains the _F<sub>ST</sub>_ estimates and the other contains the allele and genotype frequency estimates for each population. By default, these files are named 'out-af.txt.gz' and 'out-fst.txt.gz', this can be changed by using  the ``--output`` option. If we run the command on the example data we can generate these outputs. Note we can provide the ``-v`` flag multiple times to see additional output that may be useful to us.
 
 ```bash
-mkdir test
+mkdir test # not strictly neccesary, fst-gl will make the directory for you
 ./bin/fst-gl -t 2 -vvv --output test/test-results example-data/example-popfile.txt example-data/allpops.bcf
 ```
 

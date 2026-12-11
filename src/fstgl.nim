@@ -56,11 +56,11 @@ proc parse_query_str(x: string, v:VCF): Query =
     
     var qsplit = x.split(':')
     if len(qsplit) != 2:
-        stderr.writeLine("Failed to parse query: '{x}'".fmt)
+        stderr.writeLine("fst-gl: error: Failed to parse query: '{x}'".fmt)
         return nil
     var coords = qsplit[1].split('-')
     if 2 < len(coords):
-        stderr.writeLine("Failed to parse query: '{x}'".fmt)
+        stderr.writeLine("fst-gl: error: Failed to parse query: '{x}'".fmt)
         return nil
     else:
         if qsplit[1] == "": coords = @["1","{contig_table[qsplit[0]]}".fmt ]
@@ -258,7 +258,7 @@ proc boot_fst(glsr_rec: seq[seq[float]], v:Variant, pop_vec: seq[string], pop_la
         ## print out some info if EM fails right away becuase of NaN/Inf
         if (mle_af.converged==false):
             convergence=false # sets to false if any of the pop AF EM fails to converge
-            stderr.writeLine("Warning: MLE EM did not converge (bootstrapping) [{v}, pop: {pop}, n_iter: {mle_af.iterations}]".fmt)
+            stderr.writeLine("fst-gl: warning: MLE EM did not converge (bootstrapping) [{v}, pop: {pop}, n_iter: {mle_af.iterations}]".fmt)
             if (mle_af.iterations==1):
                 stderr.writeLine("possible issue with Nan/Inf in GLs".fmt)
                 for i in glsr_rec:
@@ -301,9 +301,8 @@ proc processRecord(v: Variant,
     var glsr = newSeqWith(n, newSeq[float64](3))
     var glsr_rec: seq[seq[float64]]
 
-    var dps = new_seq[int32](n)
-    var dp_mask: seq[bool]
-    dp_mask = dps.mapIt(true) ## Default for use all samples even if missing
+    var keep_mask: seq[bool]
+    keep_mask = plsr.mapIt(true) ## Default for use all samples even if missing
 
     doAssert v.format.get("PL", pls) == Status.OK
     plsr = pls.reshape_fmt(n)
@@ -312,7 +311,7 @@ proc processRecord(v: Variant,
     except OverflowError: 
         var error = getCurrentException()
         if 0 < verbosity:  
-            stderr.writeLine("OverflowError:\n{error.msg} exception occured when coverting PLs to probs at {v.CHROM}:{v.POS}...skipping this locus....".fmt)
+            stderr.writeLine("fst-gl: OverflowError:\n{error.msg} exception occured when coverting PLs to probs at {v.CHROM}:{v.POS}...skipping this locus....".fmt)
             for (ix, pl) in enumerate(plsr):
                     if pl.mapIt(it.is_missing()).anyIt(it):
                         stderr.writeLine("Offending sample index: {ix}, PL:{pl}".fmt)
@@ -320,12 +319,12 @@ proc processRecord(v: Variant,
 
 
     if remove_missing:
-        doAssert v.format.get("DP", dps) == Status.OK
-        dp_mask = dps.mapIt(0 < it)
+        keep_mask = plsr.mapIt(it != @[0.int32,0,0]) ## flat likelihood
 
-        pop_rec = zip(dp_mask, pop_vec).filterIt(it[0]).unzip()[1]
-        samples_rec = zip(dp_mask, sample_labels).filterIt(it[0]).unzip()[1]
-        glsr_rec = zip(dp_mask, glsr).filterIt(it[0]).unzip()[1]
+        pop_rec = zip(keep_mask, pop_vec).filterIt(it[0]).unzip()[1]
+        samples_rec = zip(keep_mask, sample_labels).filterIt(it[0]).unzip()[1]
+        glsr_rec = zip(keep_mask, glsr).filterIt(it[0]).unzip()[1]
+
     else:
         pop_rec = pop_vec
         samples_rec = sample_labels
@@ -349,7 +348,7 @@ proc processRecord(v: Variant,
 
         var mle_af = maf_em(pop_glsr, tol=em_tol, max_iter=max_iter, random_starts=random_starts)
         if mle_af.ngood == 0:
-            echo "Warning: No data for {pop} at {v}. Setting EM estimates to NaN.".fmt
+            echo "fst-gl: warning: No data for {pop} at {v}. Setting EM estimates to NaN.".fmt
             mle_af.af = NaN;
             mle_af.gf = [NaN, NaN, NaN]
             
@@ -361,7 +360,7 @@ proc processRecord(v: Variant,
         if (mle_af.converged==false):
             convergence=false # sets to false if any of the pop AF EM fails to converge
             if 0 < verbosity:
-                stderr.writeLine("Warning: MLE EM did not converge [{v}, pop: {pop}, n_iter: {mle_af.iterations}]".fmt)
+                stderr.writeLine("fst-gl: warning: MLE EM did not converge [{v}, pop: {pop}, n_iter: {mle_af.iterations}]".fmt)
                 if (mle_af.iterations==1):
                     stderr.writeLine("possible issue with Nan/Inf in GLs".fmt)
                     for i in glsr_rec:
@@ -415,6 +414,12 @@ proc wgsFst(bcf: string,
     var v:VCF
     doAssert(open(v, bcf))
 
+    if fileExists(parentDir(out_prefix)):
+        stderr.writeLine "output path \"{parentDir(out_prefix)}\" exists and is a file, not a directory".fmt
+        quit(1)
+    
+    createDir(parentDir(out_prefix))
+
     let strm_fst = newGzFileStream("{out_prefix}-fst.txt.gz".fmt, fmWrite)
     var header= "chrom\tpos\tfst\ta\tb\tc\tall_converged"
     if 0 < nboots:
@@ -442,7 +447,7 @@ proc wgsFst(bcf: string,
     var not_found = all_samples.filterIt(it.notin(samples))
     if 0 < len(not_found):
         if 0 < verbosity: 
-            stderr.writeLine("WARNING: could not find {len(not_found)} samples listed in the pop file in {bcf}:".fmt)
+            stderr.writeLine("fst-gl: warning: could not find {len(not_found)} samples listed in the pop file in {bcf}:".fmt)
             for i in not_found:
                 stderr.writeLine("{i}".fmt)
 
@@ -559,6 +564,47 @@ proc wgsFst(bcf: string,
     strm_fst.close()
     strm_af.close()
 
+proc preFlightCheck(bcf: string, 
+                      popfile: string,  
+                      verbosity: int=1): void =
+    ## This will do some initial checking of user specified input files
+    ## and fail witn non-zero exit code early if they do not meet absolute minimum requirements. 
+    
+    ## check if the vcf/bcf file exists ##
+    if not fileExists(bcf):
+        stderr.writeLine "fst-gl: error: specified bcf/vcf input not found: {bcf}".fmt
+        quit(1)
+    
+    ## check for PL field ##
+    var fields = ""
+    var check = false
+    var v:VCF
+    doAssert(open(v, bcf))
+    for rec in v:
+        for f in rec.format.fields:
+            fields.add("{f.name},".fmt)
+            if f.name == "PL":
+                check = true
+        break # Only check the very first record
+    
+    if not check:
+        stderr.writeLine "fst-gl: error: only detected {fields} fields in FORMAT of {bcf}".fmt
+        stderr.writeLine "  hint: please ensure that the PL field in {bcf} is present".fmt
+        quit(1) 
+
+    ## check if the population file exists ##
+    if not fileExists(popfile):
+        stderr.writeLine "fst-gl: error: specified popfile input not found: {popfile}".fmt
+        quit(1)
+
+    for i, line in enumerate(popfile.lines):
+        var p = line.split('\t')
+        if len(p) != 2 :
+            stderr.writeLine "fst-gl: error: specified popfile ({popfile}) may be malfomed at line {i+1}: {line}".fmt
+            stderr.writeLine "  hint: please ensure it is tab seapreted with 2 columns; column1=sample name in bcf, column2=population label"
+            quit(1)
+        
+    
 
 
 when isMainModule:
@@ -572,7 +618,7 @@ when isMainModule:
         # --times is an optional argument, by virtue of starting with - and/or --
         out_prefix: newStringArg(@["-o", "--output"], help="Prefix for output files", defaultVal="out"),
         region: newStringArg(@["-r", "--region"], help="Specify a region to process [chr]:[start-stop].", defaultVal="*"),
-        allow_missing: newFlagArg(@["-m", "--allow-missing"], help="Allow samples with missing data? Requires DP field in BCF. [default: false]"),
+        allow_missing: newFlagArg(@["-m", "--allow-missing"], help="Allow samples with missing data? [default: false]"),
         random_starts: newFlagArg(@["-s", "--random-starts"], help="Use random starting values for EM algorithm? [default: false]"),
         nboots: newIntArg(@["-b", "--boots"], help="Number of bootstrap resamplings", defaultVal=0),
         replace: newFlagArg(@["--replace"], help="Perform re-sampling with replacement? [default: false]"),
@@ -622,13 +668,15 @@ when isMainModule:
     echo "\t--max-iter={spec.max_iter.value}".fmt
     echo "\t--verbose={spec.verbosity.count}".fmt
 
-
     ## set number of threads
     omp_set_num_threads(cint(spec.threads.value))
     if 1 < spec.verbosity.count:
         echo "OMP_MAX_THREADS: {omp_get_max_threads()}".fmt
 
 
+    preFlightCheck(bcf=spec.bcf.value, 
+            popfile=spec.popfile.value,  
+            verbosity=spec.verbosity.count)
 
     wgsFst(bcf=spec.bcf.value, 
             popfile=spec.popfile.value,  
